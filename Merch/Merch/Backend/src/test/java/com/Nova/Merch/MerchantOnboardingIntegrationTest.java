@@ -165,7 +165,7 @@ class MerchantOnboardingIntegrationTest {
                 .expiresAt(Instant.now().plusSeconds(300))
                 .build();
         SecurityContextHolder.getContext().setAuthentication(
-                new JwtAuthenticationToken(jwt)
+                new TestingAuthenticationToken(jwt, null, "ROLE_PLATFORM_OPERATOR")
         );
 
         MerchantOnboardingRequest request = new MerchantOnboardingRequest(
