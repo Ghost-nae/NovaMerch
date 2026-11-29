@@ -24,21 +24,17 @@ public class EmailOutboxService {
     @Transactional
     public EmailOutboxMessage enqueueMerchantInvitation(
             String recipient,
-            String merchantName,
             String rawSetupToken,
             UUID membershipId
     ) {
         String idempotencyKey = "merchant-invitation:" + membershipId;
         return repository.findByIdempotencyKey(idempotencyKey)
-                .orElseGet(() -> {
-                    String encryptedPayload = encryptionService.encrypt(rawSetupToken);
-                    return repository.save(new EmailOutboxMessage(
-                            "MERCHANT_INVITATION",
-                            recipient,
-                            "Complete your NovaMerch merchant account setup",
-                            encryptedPayload,
-                            idempotencyKey
-                    ));
-                });
+                .orElseGet(() -> repository.save(new EmailOutboxMessage(
+                        "MERCHANT_INVITATION",
+                        recipient,
+                        "Complete your NovaMerch merchant account setup",
+                        encryptionService.encrypt(rawSetupToken),
+                        idempotencyKey
+                )));
     }
 }
