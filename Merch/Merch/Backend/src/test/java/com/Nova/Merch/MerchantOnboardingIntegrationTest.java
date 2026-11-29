@@ -30,7 +30,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.Instant;
@@ -88,7 +88,7 @@ class MerchantOnboardingIntegrationTest {
                 .expiresAt(Instant.now().plusSeconds(300))
                 .build();
         SecurityContextHolder.getContext().setAuthentication(
-                new JwtAuthenticationToken(jwt)
+                new TestingAuthenticationToken(jwt, null, "ROLE_PLATFORM_OPERATOR")
         );
 
         MerchantOnboardingRequest request = new MerchantOnboardingRequest(
