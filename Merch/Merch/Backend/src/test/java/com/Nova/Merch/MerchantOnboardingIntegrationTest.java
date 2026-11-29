@@ -9,7 +9,8 @@ import com.Nova.Merch.Identity.Entity.Identity;
 import com.Nova.Merch.Identity.Entity.MerchantAccountSetupToken;
 import com.Nova.Merch.Identity.Repository.IdentityRepository;
 import com.Nova.Merch.Identity.Repository.MerchantAccountSetupTokenRepository;
-import com.Nova.Merch.Identity.Service.AccountSetupTokenService;
+import com.Nova.Merch.Notification.Model.EmailOutboxStatus;
+import com.Nova.Merch.Notification.Repository.EmailOutboxRepository;
 import com.Nova.Merch.Identity.Model.IdentityStatus;
 import com.Nova.Merch.Onboarding.DTO.MerchantOnboardingRequest;
 import com.Nova.Merch.Onboarding.DTO.MerchantOnboardingResponse;
@@ -38,7 +39,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest
+@SpringBootTest(properties = "onboarding.encryption-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 @Import(TestcontainersConfiguration.class)
 class MerchantOnboardingIntegrationTest {
 
@@ -54,7 +55,7 @@ class MerchantOnboardingIntegrationTest {
     @Autowired private StoreFeaturesRepository storeFeaturesRepository;
     @Autowired private StoreThemeRepository storeThemeRepository;
     @Autowired private MerchantAccountSetupTokenRepository tokenRepository;
-    @Autowired private AccountSetupTokenService tokenService;
+    @Autowired private EmailOutboxRepository emailOutboxRepository;
     @Autowired private PasswordEncoder passwordEncoder;
 
     @AfterEach
@@ -106,7 +107,7 @@ class MerchantOnboardingIntegrationTest {
         assertNotNull(response.storeId());
         assertNotNull(response.merchantIdentityId());
         assertNotNull(response.membershipId());
-        assertNotNull(response.setupToken());
+        assertEquals(EmailOutboxStatus.PENDING, response.invitationStatus());
         assertTrue(response.setupTokenExpiresAt().isAfter(Instant.now()));
 
         var tenant = tenantRepository.findById(response.tenantId()).orElseThrow();
@@ -128,13 +129,14 @@ class MerchantOnboardingIntegrationTest {
                 .orElseThrow();
         assertEquals(response.membershipId(), membership.getId());
 
-        String tokenHash = tokenService.hashToken(response.setupToken());
-        MerchantAccountSetupToken setupToken = tokenRepository
-                .findByTokenHash(tokenHash)
+        var invitation = emailOutboxRepository
+                .findByIdempotencyKey("merchant-invitation:" + response.membershipId())
                 .orElseThrow();
-        assertEquals(response.merchantIdentityId(), setupToken.getIdentity().getId());
-        assertEquals(response.membershipId(), setupToken.getTenantMembership().getId());
-        assertFalse(setupToken.isUsed());
+        assertEquals(EmailOutboxStatus.PENDING, invitation.getStatus());
+        assertEquals(merchantEmail, invitation.getRecipient());
+        assertFalse(invitation.getEncryptedPayload().contains(merchantEmail));
+        assertTrue(invitation.getEncryptedPayload().length() > 40);
+        assertTrue(tokenRepository.count() > 0);
     }
 
     @Test
