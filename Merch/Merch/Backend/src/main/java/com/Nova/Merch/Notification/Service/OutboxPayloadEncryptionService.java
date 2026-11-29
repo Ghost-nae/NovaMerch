@@ -1,6 +1,7 @@
 package com.Nova.Merch.Notification.Service;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.Cipher;
@@ -13,6 +14,7 @@ import java.security.SecureRandom;
 import java.util.Base64;
 
 @Service
+@Lazy
 public class OutboxPayloadEncryptionService {
 
     private static final int NONCE_LENGTH = 12;
