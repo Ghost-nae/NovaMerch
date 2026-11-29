@@ -1,5 +1,6 @@
 package com.Nova.Merch.Onboarding.DTO;
 
+import com.Nova.Merch.Notification.Model.EmailOutboxStatus;
 import com.Nova.Merch.Store.Entity.Store;
 import com.Nova.Merch.Tenant.Entity.Tenant;
 
@@ -16,7 +17,7 @@ public record MerchantOnboardingResponse(
         UUID merchantIdentityId,
         String merchantEmail,
         UUID membershipId,
-        String setupToken,
+        EmailOutboxStatus invitationStatus,
         Instant setupTokenExpiresAt
 ) {
     public static MerchantOnboardingResponse from(
@@ -25,7 +26,7 @@ public record MerchantOnboardingResponse(
             UUID merchantIdentityId,
             String merchantEmail,
             UUID membershipId,
-            String setupToken,
+            EmailOutboxStatus invitationStatus,
             Instant setupTokenExpiresAt
     ) {
         return new MerchantOnboardingResponse(
@@ -38,7 +39,7 @@ public record MerchantOnboardingResponse(
                 merchantIdentityId,
                 merchantEmail,
                 membershipId,
-                setupToken,
+                invitationStatus,
                 setupTokenExpiresAt
         );
     }
