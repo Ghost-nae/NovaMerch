@@ -10,6 +10,8 @@ import com.Nova.Merch.Identity.Entity.MerchantAccountSetupToken;
 import com.Nova.Merch.Identity.Repository.IdentityRepository;
 import com.Nova.Merch.Identity.Repository.MerchantAccountSetupTokenRepository;
 import com.Nova.Merch.Identity.Service.AccountSetupTokenService;
+import com.Nova.Merch.Notification.Model.EmailOutboxStatus;
+import com.Nova.Merch.Notification.Service.EmailOutboxService;
 import com.Nova.Merch.Onboarding.DTO.MerchantOnboardingRequest;
 import com.Nova.Merch.Onboarding.DTO.MerchantOnboardingResponse;
 import com.Nova.Merch.Store.DTO.CreateStoreRequest;
@@ -41,6 +43,7 @@ public class MerchantOnboardingService {
     private final TenantMembershipRepository membershipRepository;
     private final AccountSetupTokenService tokenService;
     private final MerchantAccountSetupTokenRepository tokenRepository;
+    private final EmailOutboxService emailOutboxService;
     private final PasswordEncoder passwordEncoder;
 
     private final SecureRandom secureRandom = new SecureRandom();
@@ -54,6 +57,7 @@ public class MerchantOnboardingService {
             TenantMembershipRepository membershipRepository,
             AccountSetupTokenService tokenService,
             MerchantAccountSetupTokenRepository tokenRepository,
+            EmailOutboxService emailOutboxService,
             PasswordEncoder passwordEncoder
     ) {
         this.authorizationService = authorizationService;
@@ -64,6 +68,7 @@ public class MerchantOnboardingService {
         this.membershipRepository = membershipRepository;
         this.tokenService = tokenService;
         this.tokenRepository = tokenRepository;
+        this.emailOutboxService = emailOutboxService;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -87,49 +92,34 @@ public class MerchantOnboardingService {
             );
         }
 
-        // Existing provisioning services remain the source of truth
-        // for tenant and store creation, configuration and authorization.
+        // Tenant, store, identity, membership, setup token and outbox event
+        // are committed together. A failure in any step rolls everything back.
         Tenant tenant = tenantProvisioningService.provisionTenant(
-                new CreateTenantRequest(
-                        request.tenantName(),
-                        request.tenantCode()
-                )
+                new CreateTenantRequest(request.tenantName(), request.tenantCode())
         );
-
         tenant = tenantActivationService.activateTenant(tenant.getId());
 
         Store store = storeProvisioningService.provisionStore(
                 tenant.getId(),
-                new CreateStoreRequest(
-                        request.storeName(),
-                        request.storeCode()
-                )
+                new CreateStoreRequest(request.storeName(), request.storeCode())
         );
 
         // The merchant chooses their real password during initial setup.
-        // This random temporary secret is never returned or logged.
         byte[] temporarySecret = new byte[48];
         secureRandom.nextBytes(temporarySecret);
         String temporaryPassword = Base64.getUrlEncoder()
                 .withoutPadding()
                 .encodeToString(temporarySecret);
 
-        Identity identity = new Identity(
+        Identity identity = identityRepository.saveAndFlush(new Identity(
                 merchantEmail,
                 passwordEncoder.encode(temporaryPassword)
-        );
-        identity = identityRepository.saveAndFlush(identity);
+        ));
 
         TenantMembership membership = membershipRepository.saveAndFlush(
-                new TenantMembership(
-                        identity,
-                        tenant,
-                        TenantRole.TENANT_OWNER
-                )
+                new TenantMembership(identity, tenant, TenantRole.TENANT_OWNER)
         );
 
-        // The raw token is returned only to the authorised platform operator.
-        // Email delivery will be integrated separately.
         String rawSetupToken = tokenService.createToken(identity, membership);
         String tokenHash = tokenService.hashToken(rawSetupToken);
 
@@ -139,13 +129,21 @@ public class MerchantOnboardingService {
                         "Merchant setup token was not persisted"
                 ));
 
+        // The raw token is encrypted before persistence and never returned
+        // by this API. The outbox row shares this transaction.
+        emailOutboxService.enqueueMerchantInvitation(
+                merchantEmail,
+                rawSetupToken,
+                membership.getId()
+        );
+
         return MerchantOnboardingResponse.from(
                 tenant,
                 store,
                 identity.getId(),
                 identity.getEmail(),
                 membership.getId(),
-                rawSetupToken,
+                EmailOutboxStatus.PENDING,
                 persistedToken.getExpiresAt()
         );
     }
