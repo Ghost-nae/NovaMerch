@@ -143,6 +143,64 @@ public class AccountSetupTokenService {
         return rawToken;
     }
 
+
+    /**
+     * Creates a membership invitation token for an identity that already has
+     * an active, verified NovaMerch account. This never changes credentials
+     * or the identity's global status.
+     */
+    @Transactional
+    public String createInvitationToken(
+            Identity identity,
+            TenantMembership tenantMembership
+    ) {
+        Identity lockedIdentity = identityRepository
+                .findByIdForUpdate(identity.getId())
+                .orElseThrow(() -> new IllegalStateException("Identity not found"));
+
+        if (lockedIdentity.getStatus() != IdentityStatus.ACTIVE
+                || !lockedIdentity.isEmailVerified()) {
+            throw new IllegalStateException(
+                    "Existing identity is not eligible for a tenant invitation"
+            );
+        }
+
+        TenantMembership lockedMembership = membershipRepository
+                .findByIdForUpdate(tenantMembership.getId())
+                .orElseThrow(() -> new IllegalStateException("Membership not found"));
+
+        if (!lockedMembership.getIdentity().getId().equals(lockedIdentity.getId())
+                || lockedMembership.getStatus() != TenantMembershipStatus.INVITED) {
+            throw new IllegalStateException("Membership is not eligible for invitation");
+        }
+
+        Tenant tenant = tenantRepository
+                .findByIdForUpdate(lockedMembership.getTenant().getId())
+                .orElseThrow(() -> new IllegalStateException("Tenant not found"));
+
+        if (tenant.getStatus() != TenantStatus.ACTIVE) {
+            throw new IllegalStateException("Tenant is not active");
+        }
+
+        tokenRepository.findUnusedByMembershipIdForUpdate(lockedMembership.getId())
+                .forEach(MerchantAccountSetupToken::revoke);
+
+        byte[] randomBytes = new byte[32];
+        secureRandom.nextBytes(randomBytes);
+        String rawToken = Base64.getUrlEncoder()
+                .withoutPadding()
+                .encodeToString(randomBytes);
+
+        tokenRepository.save(new MerchantAccountSetupToken(
+                lockedIdentity,
+                lockedMembership,
+                hashToken(rawToken),
+                Instant.now().plus(24, ChronoUnit.HOURS)
+        ));
+
+        return rawToken;
+    }
+
     public String hashToken(String rawToken) {
         try {
             MessageDigest digest =
